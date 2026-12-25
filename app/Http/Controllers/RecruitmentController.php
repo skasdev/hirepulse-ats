@@ -48,7 +48,7 @@ class RecruitmentController extends Controller
         return redirect('/apply')->with('success', 'Application submitted! Our HR team will review your profile and reach out shortly.');
     }
 
-    // HR Dashboard (Protected by simple PIN gate)
+// HR Dashboard (Protected by simple PIN gate)
     public function dashboard(Request $request)
     {
         if (!session('hr_unlocked')) {
@@ -75,19 +75,41 @@ class RecruitmentController extends Controller
             ->latest()
             ->get();
 
+        $allCandidates = Candidate::with('jobOpening')->get();
         $jobs = JobOpening::latest()->get();
 
         $stats = [
-            'total' => Candidate::count(),
-            'applied' => Candidate::where('stage', 'Applied')->count(),
-            'interview' => Candidate::whereIn('stage', ['Interview 1', 'Interview 2'])->count(),
-            'hired' => Candidate::where('stage', 'Hired')->count(),
+            'total' => $allCandidates->count(),
+            'applied' => $allCandidates->where('stage', 'Applied')->count(),
+            'interview' => $allCandidates->whereIn('stage', ['Interview 1', 'Interview 2'])->count(),
+            'hired' => $allCandidates->where('stage', 'Hired')->count(),
             'due_today' => Candidate::whereDate('next_follow_up', '<=', now()->toDateString())
                 ->whereNotIn('stage', ['Hired', 'Rejected'])
                 ->count(),
         ];
 
-        return view('dashboard', compact('candidates', 'jobs', 'stats', 'stageFilter', 'search'));
+        $sourceCounts = $allCandidates->groupBy('source')->map->count();
+        $stageCounts = collect(['Applied', 'Screening', 'Interview 1', 'Interview 2', 'Offer Sent', 'Hired', 'KIV', 'Rejected'])
+            ->mapWithKeys(fn ($st) => [$st => $allCandidates->where('stage', $st)->count()]);
+
+        $dueList = Candidate::with('jobOpening')
+            ->whereDate('next_follow_up', '<=', now()->toDateString())
+            ->whereNotIn('stage', ['Hired', 'Rejected'])
+            ->orderBy('next_follow_up')
+            ->take(5)
+            ->get();
+
+        return view('dashboard', compact(
+            'candidates',
+            'allCandidates',
+            'jobs',
+            'stats',
+            'sourceCounts',
+            'stageCounts',
+            'dueList',
+            'stageFilter',
+            'search'
+        ));
     }
 
     // Verify HR PIN

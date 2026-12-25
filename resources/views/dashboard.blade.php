@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>HR Dashboard — HirePulse ATS</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen p-5 md:p-8 antialiased">
     @php
@@ -17,25 +18,30 @@
         <!-- Top Bar -->
         <header class="flex flex-wrap justify-between items-center gap-4 pb-4 border-b border-slate-800">
             <div class="flex items-center gap-3">
-                <div class="h-10 w-10 rounded-xl bg-indigo-600 text-white font-extrabold flex items-center justify-center">H</div>
+                <div class="h-10 w-10 rounded-xl bg-indigo-600 text-white font-extrabold flex items-center justify-center shadow-lg shadow-indigo-600/20">H</div>
                 <div>
                     <h1 class="text-xl font-bold leading-none">HirePulse <span class="text-indigo-400">ATS</span></h1>
-                    <p class="text-xs text-slate-400 mt-1">Candidate Pipeline &amp; Follow-Up Tracker</p>
+                    <p class="text-xs text-slate-400 mt-1">Recruitment Analytics &amp; Pipeline</p>
                 </div>
             </div>
 
             <div class="flex flex-wrap items-center gap-2.5">
+                <button type="button" onclick="openCmdPalette()"
+                    class="text-xs text-slate-400 hover:text-white bg-slate-900 hover:bg-slate-800 border border-slate-700 px-3.5 py-2 rounded-xl transition flex items-center gap-2 cursor-pointer">
+                    <span>Quick Search...</span>
+                    <kbd class="text-[10px] bg-slate-800 border border-slate-600 px-1.5 py-0.5 rounded font-mono text-slate-300">Ctrl K</kbd>
+                </button>
                 <button type="button" onclick="openAddCandidateModal()"
                     class="text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-xl transition cursor-pointer shadow-sm">
                     + Add Candidate
                 </button>
                 <a href="/apply" target="_blank" class="text-xs font-semibold bg-slate-900 hover:bg-slate-800 border border-slate-700 px-3.5 py-2 rounded-xl transition">
-                    Public /apply Form ↗
+                    Public /apply ↗
                 </a>
                 <form action="/hr/lock" method="POST">
                     @csrf
                     <button type="submit" class="text-xs font-semibold bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 px-3.5 py-2 rounded-xl transition cursor-pointer">
-                        Lock Portal
+                        Lock
                     </button>
                 </form>
             </div>
@@ -80,6 +86,57 @@
                 <p class="text-[11px] uppercase tracking-wider text-rose-400 font-semibold">Follow-Up Due</p>
                 <p class="text-2xl font-extrabold text-rose-300 mt-1">{{ $stats['due_today'] }}</p>
             </a>
+        </div>
+
+        <!-- Bento Analytics Row (Mo CRM Style) -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <!-- Pipeline Funnel Chart -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300">Pipeline Breakdown</h2>
+                    <span class="text-[10px] text-slate-500">Live counts</span>
+                </div>
+                <div class="h-44">
+                    <canvas id="pipelineChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Applicants by Source Donut -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300">Applicants by Source</h2>
+                    <span class="text-[10px] text-slate-500">Channel mix</span>
+                </div>
+                <div class="h-44 flex items-center justify-center">
+                    <canvas id="sourceChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Actionable Today's Follow-Ups Widget -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-xs font-bold uppercase tracking-wider text-rose-400">Due &amp; Overdue Follow-Ups</h2>
+                    <a href="/dashboard?filter=due" class="text-[10px] text-indigo-400 hover:underline font-semibold">View all →</a>
+                </div>
+                <div class="space-y-2.5 flex-1">
+                    @forelse($dueList as $due)
+                        <div class="flex items-center justify-between bg-slate-950/70 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs">
+                            <div class="min-w-0">
+                                <a href="/candidates/{{ $due->id }}/report" class="font-bold text-white hover:text-indigo-400 truncate block">{{ $due->full_name }}</a>
+                                <p class="text-[10px] text-slate-400 truncate">{{ $due->jobOpening?->title ?? 'Open Role' }} • Due {{ \Carbon\Carbon::parse($due->next_follow_up)->format('d M') }}</p>
+                            </div>
+                            <button type="button" onclick="openLogModal({{ $due->id }}, '{{ addslashes($due->full_name) }}')"
+                                class="shrink-0 ml-2 bg-indigo-600/20 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/30 font-semibold px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer">
+                                Log
+                            </button>
+                        </div>
+                    @empty
+                        <div class="h-full flex items-center justify-center text-center text-xs text-slate-500 py-8">
+                            All caught up! No overdue callbacks right now.
+                        </div>
+                    @endforelse
+                </div>
+            </div>
         </div>
 
         <!-- Filters & Search -->
@@ -258,6 +315,32 @@
         </div>
     </div>
 
+    <!-- Command Palette (Ctrl+K / Cmd+K) -->
+    <div id="cmdPalette" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-start justify-center pt-24 p-4">
+        <div class="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
+            <div class="flex items-center border-b border-slate-800 px-4">
+                <input id="cmdInput" type="text" placeholder="Type candidate name, phone, or role..."
+                    class="w-full bg-transparent py-3.5 text-sm text-white focus:outline-none">
+                <button type="button" onclick="closeCmdPalette()" class="text-xs text-slate-400 hover:text-white px-2 cursor-pointer">ESC</button>
+            </div>
+            <div id="cmdResults" class="max-h-72 overflow-y-auto divide-y divide-slate-800/70 text-xs">
+                @foreach($allCandidates as $c)
+                    <a href="/candidates/{{ $c->id }}/report"
+                       data-search="{{ strtolower($c->full_name . ' ' . $c->phone . ' ' . ($c->jobOpening?->title ?? '')) }}"
+                       class="cmd-item flex items-center justify-between px-4 py-3 hover:bg-slate-800 transition">
+                        <div>
+                            <div class="font-bold text-white">{{ $c->full_name }}</div>
+                            <div class="text-slate-400 text-[11px]">{{ $c->jobOpening?->title ?? 'Open Role' }} • {{ $c->phone }}</div>
+                        </div>
+                        <span class="bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded-md text-[10px] font-semibold">
+                            {{ $c->stage }}
+                        </span>
+                    </a>
+                @endforeach
+            </div>
+        </div>
+    </div>
+
     <!-- + Add Candidate Modal -->
     <div id="addCandidateModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
         <div class="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-2xl p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
@@ -422,6 +505,7 @@
     </div>
 
     <script>
+        // Modals
         function openAddCandidateModal() {
             document.getElementById('addCandidateModal').classList.remove('hidden');
         }
@@ -436,6 +520,86 @@
         function closeLogModal() {
             document.getElementById('logModal').classList.add('hidden');
         }
+
+        // Command Palette (Ctrl+K / Cmd+K)
+        const cmdPalette = document.getElementById('cmdPalette');
+        const cmdInput = document.getElementById('cmdInput');
+        const cmdItems = document.querySelectorAll('.cmd-item');
+
+        function openCmdPalette() {
+            cmdPalette.classList.remove('hidden');
+            cmdInput.value = '';
+            cmdItems.forEach(i => i.classList.remove('hidden'));
+            setTimeout(() => cmdInput.focus(), 50);
+        }
+        function closeCmdPalette() {
+            cmdPalette.classList.add('hidden');
+        }
+        cmdInput.addEventListener('input', () => {
+            const q = cmdInput.value.toLowerCase();
+            cmdItems.forEach(item => {
+                item.classList.toggle('hidden', !item.dataset.search.includes(q));
+            });
+        });
+        document.addEventListener('keydown', (e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+                e.preventDefault();
+                openCmdPalette();
+            } else if (e.key === 'Escape') {
+                closeCmdPalette();
+                closeAddCandidateModal();
+                closeLogModal();
+            }
+        });
+
+        // Charts
+        const stageLabels = @json($stageCounts->keys()->values());
+        const stageData = @json($stageCounts->values());
+        new Chart(document.getElementById('pipelineChart'), {
+            type: 'bar',
+            data: {
+                labels: stageLabels,
+                datasets: [{
+                    data: stageData,
+                    backgroundColor: '#6366f1',
+                    borderRadius: 6,
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: {
+                    x: { ticks: { color: '#94a3b8', font: { size: 9 } }, grid: { display: false } },
+                    y: { ticks: { color: '#94a3b8', stepSize: 1, font: { size: 10 } }, grid: { color: '#1e293b' } }
+                }
+            }
+        });
+
+        const sourceLabels = @json($sourceCounts->keys()->values());
+        const sourceData = @json($sourceCounts->values());
+        new Chart(document.getElementById('sourceChart'), {
+            type: 'doughnut',
+            data: {
+                labels: sourceLabels.length ? sourceLabels : ['No Data'],
+                datasets: [{
+                    data: sourceData.length ? sourceData : [1],
+                    backgroundColor: ['#6366f1', '#10b981', '#0ea5e9', '#f59e0b', '#f43f5e', '#8b5cf6'],
+                    borderWidth: 0,
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: '65%',
+                plugins: {
+                    legend: {
+                        position: 'right',
+                        labels: { color: '#cbd5e1', font: { size: 10 }, boxWidth: 10 }
+                    }
+                }
+            }
+        });
     </script>
 </body>
 </html>
